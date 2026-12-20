@@ -1,197 +1,109 @@
 # Queue Management System
 
-A single-center, single-counter queue management system.
+A small queue system for one service center with one counter.Customers take a ticket and watch their place in line. Staff log in and call people one at a time.
 
-- **Backend:** Laravel 13 JSON API + Laravel Sanctum (token auth) — `backend/`
-- **Frontend:** React 19 + Vite SPA (React Router) — `frontend/`
-- **Database:** PostgreSQL 18
+Built with a Laravel 13 API (Sanctum for staff login), a React + Vite frontend, and PostgreSQL.
 
-Customers take a ticket and watch their position. Staff log in to call the next
-customer, mark them completed, or skip them. UIs refresh automatically every 4s.
+## Running it locally
 
-## Requirements
+You'll need PHP 8.4, Composer, Node 20+ and PostgreSQL.
 
-- PHP 8.4+, Composer 2
-- PostgreSQL 18 (13+ should work)
-- Node.js 20+, npm
-
-## Setup
-
-### 1. Database
+**1. Create the database**
 
 ```sql
 CREATE DATABASE queue_management;
 ```
 
-### 2. Backend
+2. Backend
 
-```powershell
 cd backend
 copy .env.example .env
 composer install
 php artisan key:generate
-# Edit .env and set DB_PASSWORD (and other DB_* values if needed)
+
+Open .env and set DB_PASSWORD (and the other DB_* values if yours differ).
+Then:
 php artisan migrate --seed
 php artisan serve
-```
 
-API runs at `http://127.0.0.1:8000/api`.
+The API runs at http://127.0.0.1:8000/api. To wipe everything and start over, run
+php artisan migrate:fresh --seed.
 
-Fresh reset (drops all data and re-seeds the staff account):
+3. Frontend
 
-```powershell
-php artisan migrate:fresh --seed
-```
+cd frontend
+npm install
+npm run dev
 
-Seeded staff account:
+The app opens at http://localhost:5173. frontend/.env is already in the repo and contains VITE_API_URL=http://127.0.0.1:8000/api; edit it if your backend runs on another host or port. If the file is missing, the app falls back to http://127.0.0.1:8000/api.
+
+## Staff login
 
 - Email: `staff@example.com`
 - Password: `password`
 
-### 3. Frontend
+This account comes from the seeder.
 
-```powershell
-cd frontend
-npm install
-npm run dev
-```
+## Pages
 
-Vite serves at `http://localhost:5173`. `frontend/.env` already contains:
+- `/` customer page: enter a name, get a ticket
+- `/staff/login` staff login
+- `/staff` staff dashboard (needs login)
 
-```dotenv
-VITE_API_URL=http://127.0.0.1:8000/api
-```
+Both the customer page and the dashboard refresh themselves every 4 seconds.
 
-Change it if the backend runs on another host/port.
+## How the queue works
 
-## URLs
+- The ticket number is the database id, so numbers are generated in order by the database sequence. They are not reset each day.
+- "Call next" always picks the waiting ticket with the lowest number.
+- Only one ticket can be serving at a time. If someone is already being served, calling next returns 409. If nobody is waiting, it returns 422.
+- A serving ticket can be completed or skipped. Both leave the queue for good.
+- Any other status change (for example completing a waiting ticket, or touching a finished one) is rejected with 422.
+- The "people ahead" count is the number of waiting or serving tickets with a lower number than yours. It is 0 once your own ticket is being served or done.
 
-| Page | URL |
-|---|---|
-| Customer ticket page | `/` |
-| Staff login | `/staff/login` |
-| Staff dashboard (protected) | `/staff` |
+The one-serving rule is also enforced in the database with a partial unique index on `status` where `status = 'serving'`. "Call next", complete and skip each run in a transaction with a row lock, so two staff clicking at the same time can't leave the queue in a bad state.
+
+## Assumptions
+
+- One center, one counter, one kind of staff user.
+- Skip means a no-show for the customer being served right now. I didn't allow skipping people who are still waiting.
+- Staff can't create accounts from the UI. The single account comes from the seeder.
+
+## Not done / known limitations
+
+- Updates use polling, not WebSockets. I didn't attempt the WebSocket bonus.
+- The login token is stored in `localStorage`. That's fine for this exercise, but an httpOnly cookie would be safer in production.
+- No rate limiting on login.
+- Ticket numbers keep counting up and are never reset.
 
 ## API
 
-All responses are JSON. Authenticated endpoints expect `Authorization: Bearer <token>`.
-Validation errors return `422` with `message` + `errors`.
+Staff endpoints need `Authorization: Bearer <token>` from `/api/login`.
 
-| Method | Endpoint | Auth | Description |
+| Method | Endpoint | Auth | What it does |
 |---|---|---|---|
-| POST | `/api/tickets` | No | Create ticket `{ "customer_name": "..." }` → `201` |
-| GET | `/api/tickets/{ticket}` | No | Ticket details + `ahead` count → `200` / `404` |
-| POST | `/api/login` | No | `{ "email", "password" }` → token |
-| POST | `/api/logout` | Yes | Revoke current token |
-| GET | `/api/staff/tickets` | Yes | Tickets grouped by `waiting`, `serving`, `completed`, `skipped` |
-| POST | `/api/staff/tickets/call-next` | Yes | Move next waiting ticket (FIFO) to `serving` |
-| POST | `/api/staff/tickets/{ticket}/complete` | Yes | Mark serving ticket `completed` |
-| POST | `/api/staff/tickets/{ticket}/skip` | Yes | Mark serving ticket `skipped` |
+| POST | `/api/tickets` | no | Create a ticket from `customer_name` |
+| GET | `/api/tickets/{id}` | no | Ticket status and how many are ahead |
+| POST | `/api/login` | no | Returns a token |
+| POST | `/api/logout` | yes | Revokes the current token |
+| GET | `/api/staff/tickets` | yes | Tickets grouped by status |
+| POST | `/api/staff/tickets/call-next` | yes | Serve the next waiting ticket |
+| POST | `/api/staff/tickets/{id}/complete` | yes | Complete the serving ticket |
+| POST | `/api/staff/tickets/{id}/skip` | yes | Skip the serving ticket |
 
-Error codes:
-
-- `401` — missing/invalid token
-- `404` — ticket or route not found
-- `405` — HTTP method not allowed
-- `409` — cannot call next because a ticket is already being served
-- `422` — validation error / invalid status transition / empty queue
-
-## Queue Rules & Assumptions
-
-1. **Ticket numbers** are automatic and sequential (DB auto-increment `id`,
-   displayed as `#16`). They are never reused or reset daily.
-2. **One center, one counter, one staff role** — no multi-center, multi-counter,
-   or role management.
-3. **State machine:**
-   - `waiting → serving` (only via Call Next)
-   - `serving → completed` (Complete)
-   - `serving → skipped` (Skip)
-   - `completed` and `skipped` are terminal.
-   Any other transition returns `422`.
-4. **FIFO:** Call Next always serves the waiting ticket with the lowest id.
-5. **Only one ticket is `serving` at a time.** Call Next returns `409` while
-   someone is being served, and `422` when nobody is waiting.
-6. **Complete/Skip apply only to the currently serving ticket.** Skip is used
-   for a no-show of the customer currently being served; waiting tickets cannot
-   be skipped or completed directly.
-7. **Customers ahead** = number of `waiting` or `serving` tickets with a lower
-   id than yours. It is `0` while yours is serving or after it is finished.
-   Completed/skipped tickets leave the waiting queue and are not counted.
-8. **Live updates** use polling every 4 seconds on both pages (within the
-   required 3–5 second window). WebSockets were optional and are **not**
-   implemented.
-9. **Auth:** Sanctum personal access tokens; the token is kept in
-   `localStorage` and a `401` redirects staff back to the login page.
-
-### Concurrency / data integrity
-
-- Status values, transition guards, and length limits are enforced both in the
-  app (`TicketStatus` enum + validation) and in PostgreSQL (check constraints,
-  `varchar(100)`).
-- `callNext()` runs in a transaction and locks the selected waiting row with
-  `FOR UPDATE`.
-- A PostgreSQL partial unique index
-  `tickets_one_serving ON tickets(status) WHERE status = 'serving'` guarantees
-  at the database level that two tickets can never be `serving` simultaneously,
-  even under concurrent requests; a unique violation is returned as `409`.
-- Complete/Skip also run in a transaction with a row lock, so concurrent clicks
-  cannot produce an invalid/overwritten transition.
-
-## Database schema (`tickets`)
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | `bigint` identity PK | Also the ticket number |
-| `customer_name` | `varchar(100)` | Required, trimmed, 1–100 chars |
-| `status` | `varchar(255)` | Default `waiting`; check constraint for the 4 statuses |
-| `created_at` / `updated_at` | timestamps | |
-
-Indexes: primary key `(id)`, `(status, id)` for queue queries, partial unique
-`(status) WHERE status = 'serving'`.
+Errors: 401 no/invalid token, 404 not found, 405 wrong HTTP method, 409 someone is already being served, 422 validation error, invalid status change or empty queue.
 
 ## Tests
 
-```powershell
 cd backend
 php artisan test
-```
 
-Feature tests cover: sequential numbering and `ahead` calculation, input
-validation (including non-string values), name trimming, auth-required staff
-endpoints, login/logout token flow, FIFO call-next, single-serving enforcement,
-complete/skip rules, terminal-state blocking, grouped staff listing, 404 for
-unknown/invalid ticket ids, and the DB unique index against two serving tickets.
+The tests use Laravel's in-memory SQLite configuration (backend/phpunit.xml), so no separate test database needs to be created. They cover ticket numbering and the ahead count, validation, login/logout, FIFO call-next, one-serving enforcement, complete/skip transitions, the grouped staff listing, 404 handling
+and the database constraint. For the frontend, npm run lint and
+npm run build both pass.
 
-Lint/build the frontend:
-
-```powershell
-cd frontend
-npm run lint
-npm run build
-```
-
-## Project structure
+## Layout
 
 ```text
-backend/
-  app/Enums/TicketStatus.php          # statuses + transition guard
-  app/Http/Controllers/Api/           # TicketController, AuthController, StaffTicketController
-  app/Http/Requests/                  # StoreTicketRequest, LoginRequest
-  app/Models/Ticket.php, User.php
-  database/migrations/                # users, tickets (constraints + indexes)
-  database/seeders/                   # StaffUserSeeder
-  routes/api.php                      # API routes
-  tests/Feature/QueueRulesTest.php    # queue rule tests
-frontend/
-  src/api.js                          # fetch wrapper + token storage
-  src/components/ProtectedRoute.jsx   # /staff guard
-  src/pages/CustomerPage.jsx          # customer ticket + polling
-  src/pages/StaffLoginPage.jsx        # staff login
-  src/pages/StaffDashboardPage.jsx    # grouped board + actions + polling
-  src/App.jsx, src/index.css
-```
-
-## Not Implemented (out of scope)
-
-Multiple centers/counters, staff roles/permissions, notifications, analytics
-dashboards, WebSockets, rate limiting, and deployment configuration.
+backend/   Laravel API (routes/api.php, app/Enums/TicketStatus.php, tests/Feature)
+frontend/  React app (src/api.js, src/pages, src/components/ProtectedRoute.jsx)
