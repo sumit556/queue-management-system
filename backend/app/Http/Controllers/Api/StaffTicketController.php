@@ -40,7 +40,7 @@ class StaffTicketController extends Controller
                     return null;
                 }
 
-                $next->update(['status' => TicketStatus::Serving]);
+                $next->transitionTo(TicketStatus::Serving);
 
                 return $next;
             });
@@ -71,15 +71,21 @@ class StaffTicketController extends Controller
 
     private function transition(Ticket $ticket, TicketStatus $to): JsonResponse
     {
-        if (! $ticket->status->canTransitionTo($to)) {
+        $updated = DB::transaction(function () use ($ticket, $to) {
+            $locked = Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+
+            return $locked->transitionTo($to) ? $locked : null;
+        });
+
+        if ($updated === null) {
+            $ticket->refresh();
+
             return response()->json([
                 'message' => "Cannot change ticket from {$ticket->status->value} to {$to->value}.",
             ], 422);
         }
 
-        $ticket->update(['status' => $to]);
-
-        return response()->json(['data' => $this->ticketData($ticket)]);
+        return response()->json(['data' => $this->ticketData($updated)]);
     }
 
     private function listByStatus(TicketStatus $status, bool $newestFirst)

@@ -103,11 +103,16 @@ export default function CustomerPage() {
     return (
       <div className="card">
         <p className="muted">Your ticket number</p>
-        <p className="ticket-number">#{String(ticket.number).padStart(3, '0')}</p>
+        <p className="ticket-number">#{ticket.number}</p>
         <p>{ticket.customer_name}</p>
         <p>
           Status: <span className={`badge ${ticket.status}`}>{ticket.status}</span>
         </p>
+        {ticket.status === 'waiting' && (
+          <p>
+            Customers ahead: <strong>{ticket.ahead}</strong>
+          </p>
+        )}
         <p>{message}</p>
         <p className="muted">
           This page updates automatically every {POLL_MS / 1000} seconds.

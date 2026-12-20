@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiRequest, clearToken } from '../api';
 
@@ -11,16 +11,18 @@ export default function StaffDashboardPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const loadTickets = useCallback(
-    async (isCancelled = () => false) => {
+  useEffect(() => {
+    let cancelled = false;
+
+    const poll = async () => {
       try {
         const { data } = await apiRequest('/staff/tickets', { auth: true });
-        if (!isCancelled()) {
-          setTickets(data);
-          setError('');
-        }
+        if (cancelled) return;
+
+        setTickets(data);
+        setError('');
       } catch (err) {
-        if (isCancelled()) return;
+        if (cancelled) return;
 
         if (err.status === 401) {
           clearToken();
@@ -30,22 +32,32 @@ export default function StaffDashboardPage() {
 
         setError(err.message);
       }
-    },
-    [navigate],
-  );
+    };
 
-  useEffect(() => {
-    let cancelled = false;
-    const isCancelled = () => cancelled;
-
-    loadTickets(isCancelled);
-    const interval = setInterval(() => loadTickets(isCancelled), POLL_MS);
+    poll();
+    const interval = setInterval(poll, POLL_MS);
 
     return () => {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [loadTickets]);
+  }, [navigate]);
+
+  async function loadTickets() {
+    try {
+      const { data } = await apiRequest('/staff/tickets', { auth: true });
+      setTickets(data);
+      setError('');
+    } catch (err) {
+      if (err.status === 401) {
+        clearToken();
+        navigate('/staff/login', { replace: true });
+        return;
+      }
+
+      setError(err.message);
+    }
+  }
 
   async function runAction(action) {
     setBusy(true);
@@ -130,7 +142,7 @@ export default function StaffDashboardPage() {
       {serving && (
         <div className="card">
           <p className="muted">Now serving</p>
-          <p className="ticket-number">#{String(serving.number).padStart(3, '0')}</p>
+          <p className="ticket-number">#{serving.number}</p>
           <p>{serving.customer_name}</p>
           <div className="actions">
             <button type="button" onClick={() => handleComplete(serving.id)} disabled={busy}>
@@ -167,7 +179,7 @@ function TicketColumn({ title, tickets }) {
       {tickets.length === 0 && <p className="muted">No tickets</p>}
       {tickets.map((ticket) => (
         <div className="ticket-row" key={ticket.id}>
-          <strong>#{String(ticket.number).padStart(3, '0')}</strong> {ticket.customer_name}
+          <strong>#{ticket.number}</strong> {ticket.customer_name}
         </div>
       ))}
     </div>

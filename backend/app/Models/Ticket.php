@@ -12,7 +12,6 @@ class Ticket extends Model
 
     protected $fillable = [
         'customer_name',
-        'status',
     ];
 
     protected function casts(): array
@@ -20,5 +19,17 @@ class Ticket extends Model
         return [
             'status' => TicketStatus::class,
         ];
+    }
+
+    public function transitionTo(TicketStatus $to): bool
+    {
+        if ($this->status === null || ! $this->status->canTransitionTo($to)) {
+            return false;
+        }
+
+        $this->status = $to;
+        $this->save();
+
+        return true;
     }
 }

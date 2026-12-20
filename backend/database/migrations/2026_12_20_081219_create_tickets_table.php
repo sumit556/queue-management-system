@@ -18,7 +18,7 @@ return new class extends Migration
             $table->index(['status', 'id']);
 
         });
-         DB::statement(
+        DB::statement(
             "CREATE UNIQUE INDEX tickets_one_serving ON tickets (status) WHERE status = 'serving'"
         );
     }
