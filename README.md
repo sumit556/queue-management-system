@@ -1,6 +1,6 @@
 # Queue Management System
 
-A small queue system for one service center with one counter.Customers take a ticket and watch their place in line. Staff log in and call people one at a time.
+A small queue system for one service center with one counter. Customers take a ticket and watch their place in line. Staff log in and call people one at a time.
 
 Built with a Laravel 13 API (Sanctum for staff login), a React + Vite frontend, and PostgreSQL.
 
@@ -14,28 +14,37 @@ You'll need PHP 8.4, Composer, Node 20+ and PostgreSQL.
 CREATE DATABASE queue_management;
 ```
 
-2. Backend
+**2. Backend**
 
+```powershell
 cd backend
 copy .env.example .env
 composer install
 php artisan key:generate
+```
 
-Open .env and set DB_PASSWORD (and the other DB_* values if yours differ).
-Then:
+Open `.env` and set `DB_PASSWORD` (and the other `DB_*` values if yours differ). Then:
+
+```powershell
 php artisan migrate --seed
 php artisan serve
+```
 
-The API runs at http://127.0.0.1:8000/api. To wipe everything and start over, run
-php artisan migrate:fresh --seed.
+The API runs at http://127.0.0.1:8000/api. To wipe everything and start over, run:
 
-3. Frontend
+```powershell
+php artisan migrate:fresh --seed
+```
 
+**3. Frontend**
+
+```powershell
 cd frontend
 npm install
 npm run dev
+```
 
-The app opens at http://localhost:5173. frontend/.env is already in the repo and contains VITE_API_URL=http://127.0.0.1:8000/api; edit it if your backend runs on another host or port. If the file is missing, the app falls back to http://127.0.0.1:8000/api.
+The app opens at http://localhost:5173. `frontend/.env` is already in the repo and contains `VITE_API_URL=http://127.0.0.1:8000/api`; edit it if your backend runs on another host or port. If the file is missing, the app falls back to `http://127.0.0.1:8000/api`.
 
 ## Staff login
 
@@ -95,15 +104,16 @@ Errors: 401 no/invalid token, 404 not found, 405 wrong HTTP method, 409 someone 
 
 ## Tests
 
+```powershell
 cd backend
 php artisan test
+```
 
-The tests use Laravel's in-memory SQLite configuration (backend/phpunit.xml), so no separate test database needs to be created. They cover ticket numbering and the ahead count, validation, login/logout, FIFO call-next, one-serving enforcement, complete/skip transitions, the grouped staff listing, 404 handling
-and the database constraint. For the frontend, npm run lint and
-npm run build both pass.
+The tests use Laravel's in-memory SQLite configuration (`backend/phpunit.xml`), so no separate test database needs to be created. They cover ticket numbering and the ahead count, validation, login/logout, FIFO call-next, one-serving enforcement, complete/skip transitions, the grouped staff listing, 404 handling and the database constraint. For the frontend, `npm run lint` and `npm run build` both pass.
 
 ## Layout
 
 ```text
 backend/   Laravel API (routes/api.php, app/Enums/TicketStatus.php, tests/Feature)
 frontend/  React app (src/api.js, src/pages, src/components/ProtectedRoute.jsx)
+```

@@ -172,14 +172,19 @@ class QueueRulesTest extends TestCase
             ->assertJsonPath('data.waiting.0.id', $second['id']);
     }
 
-    public function test_unknown_or_invalid_ticket_ids_return_404(): void
+    public function test_unknown_invalid_or_oversized_ticket_ids_return_404(): void
     {
         $this->actingAsStaff();
 
+        $oversized = str_repeat('9', 20);
+
         $this->getJson('/api/tickets/999999')->assertNotFound();
         $this->getJson('/api/tickets/abc')->assertNotFound();
+        $this->getJson("/api/tickets/{$oversized}")->assertNotFound();
         $this->postJson('/api/staff/tickets/999999/complete')->assertNotFound();
         $this->postJson('/api/staff/tickets/abc/complete')->assertNotFound();
+        $this->postJson("/api/staff/tickets/{$oversized}/complete")->assertNotFound();
+        $this->postJson("/api/staff/tickets/{$oversized}/skip")->assertNotFound();
     }
 
     public function test_database_prevents_two_serving_tickets(): void
